@@ -1,0 +1,102 @@
+{% import "_macros.html.j2" as m %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Resumen para stakeholders — {{ tenant_label }}</title>
+<style>{{ inline_css }}
+.stakeholder-hero {
+  text-align: center; padding: 12px 0 24px 0;
+}
+.status-pill {
+  display: inline-block; padding: 8px 22px; border-radius: 999px; font-size: 15px;
+  font-weight: 700; letter-spacing: .02em; margin-top: 10px;
+}
+.status-pill.good { background: rgba(34,163,94,.18); color: var(--good); }
+.status-pill.warning { background: rgba(224,161,35,.18); color: var(--warning); }
+.status-pill.critical { background: rgba(229,72,77,.18); color: var(--critical); }
+.narrative-box {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 12px;
+  padding: 22px 26px; font-size: 16px; line-height: 1.6; margin-bottom: 20px;
+}
+.risk-card, .win-card {
+  background: var(--panel); border: 1px solid var(--border); border-radius: 10px;
+  padding: 16px 20px; margin-bottom: 12px;
+}
+.risk-card .area, .win-card .area {
+  font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: var(--muted);
+}
+.risk-card .what, .win-card .what { font-size: 16px; font-weight: 600; margin: 4px 0; }
+.risk-card .impact { color: var(--critical); font-size: 13px; }
+.win-card .action { color: var(--good); font-size: 13px; }
+.steps-list { font-size: 15px; line-height: 1.9; padding-left: 20px; }
+@media print { header.hero { -webkit-print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <h1>Resumen para stakeholders</h1>
+  <p>Fabric Tenant Assessment {{ app_version }} · Generado {{ generated_at_display }}</p>
+  <p>{{ tenant_label }} · Lenguaje no técnico · Documento apto para compartir con negocio</p>
+</header>
+<div class="container">
+  {{ m.independent_tool_notice() }}
+
+  <div class="stakeholder-hero">
+    {{ svg_health_gauge|safe }}
+    <div class="status-pill {{ stakeholder.status.css_class }}">{{ stakeholder.status.label }}</div>
+  </div>
+
+  <div class="narrative-box">
+    <p>{{ stakeholder.narrative }}</p>
+    {% if stakeholder.trend_sentence %}
+    <p>{{ stakeholder.trend_sentence }}</p>
+    {% endif %}
+  </div>
+
+  <section class="pillar">
+    <h2>Principales riesgos</h2>
+    {% if stakeholder.top_risks %}
+      {% for risk in stakeholder.top_risks %}
+      <div class="risk-card">
+        <div class="area">{{ risk.area }}</div>
+        <div class="what">{{ risk.what }}</div>
+        <div class="impact">Impacto potencial: {{ risk.impact }}</div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No se identificaron riesgos relevantes en esta evaluación.</div>
+    {% endif %}
+  </section>
+
+  <section class="pillar">
+    <h2>Acciones rápidas recomendadas</h2>
+    {% if stakeholder.top_quick_wins %}
+      {% for win in stakeholder.top_quick_wins %}
+      <div class="win-card">
+        <div class="area">{{ win.area }}</div>
+        <div class="what">{{ win.what }}</div>
+        <div class="action">Acción sugerida: {{ win.action }}</div>
+      </div>
+      {% endfor %}
+    {% else %}
+      <div class="empty">No hay acciones rápidas pendientes en este momento.</div>
+    {% endif %}
+  </section>
+
+  <section class="pillar">
+    <h2>Próximos pasos</h2>
+    <ol class="steps-list">
+      {% for step in stakeholder.next_steps %}
+      <li>{{ step }}</li>
+      {% endfor %}
+    </ol>
+  </section>
+
+</div>
+<footer>
+  Resumen no técnico generado a partir de una evaluación de solo lectura — no se realizó ningún
+  cambio de configuración. Para el detalle técnico completo, ver Assessment_Report.html.
+</footer>
+</body>
+</html>

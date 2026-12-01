@@ -1,0 +1,172 @@
+{% import "_macros.html.j2" as m %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fabric Tenant Assessment</title>
+<link rel="stylesheet" href="/assets/webapp.css">
+</head>
+<body>
+<header class="hero">
+  <h1>Fabric Tenant Assessment</h1>
+  <p>Versión {{ app_version }} · Evaluación local y de solo lectura</p>
+  <p>Obtén una vista priorizada de postura, cobertura y oportunidades de mejora de tu tenant Fabric.</p>
+</header>
+<div class="container">
+  {{ m.independent_tool_notice() }}
+
+  {% if error %}<div class="alert error">{{ error }}</div>{% endif %}
+  {% if notice %}<div class="alert good">{{ notice }}</div>{% endif %}
+  {% if busy %}<div class="alert info">Ya hay un assessment en ejecución ahora mismo.</div>{% endif %}
+
+  <section class="panel">
+    <p class="eyebrow">Nueva evaluación</p>
+    <h2>Configura el assessment</h2>
+    <form method="post" action="/run">
+      <div class="form-section">
+      <label>
+        <span>Modo</span>
+        <select name="mode" id="mode-select" onchange="toggleTenantFields()">
+          <option value="live">Tenant real (login delegado)</option>
+          <option value="demo">Demo (datos de muestra, sin conexión)</option>
+        </select>
+      </label>
+      </div>
+      <div id="live-fields">
+        <div class="form-section">
+        <h3>Identidad del tenant</h3>
+        <label>
+          <span>Tenant ID (GUID de Entra ID del cliente)</span>
+          <input type="text" name="tenant_id" placeholder="00000000-0000-0000-0000-000000000000">
+        </label>
+        <label>
+          <span>Application (client) ID de la app aprobada</span>
+          <input type="text" name="client_id" value="{{ default_client_id or '' }}"
+                 placeholder="00000000-0000-0000-0000-000000000000">
+        </label>
+        <p class="hint">El Client ID es un identificador público. Se usa solamente durante esta
+           ejecución y no se guarda en los reportes.</p>
+        <p class="hint">La autenticación usa siempre un código de dispositivo de un solo uso.
+           No requiere secretos ni <code>.env.local</code>.</p>
+        </div>
+        <details class="advanced-options">
+          <summary>Opciones avanzadas</summary>
+          <div class="details-content">
+            <label>
+              <span>Archivo de eventos de capacidad (opcional)</span>
+              <input type="text" name="capacity_events_file" placeholder=".\capacity-events.jsonl">
+            </label>
+            <p class="hint">Un archivo explícito tiene prioridad sobre cualquier fuente automática.</p>
+            <label class="checkbox-label">
+              <input type="checkbox" name="capacity_eventhouse_auto" checked>
+              <span>Descubrir y consultar automáticamente Eventhouse/KQL</span>
+            </label>
+            <label>
+              <span>Ventana de eventos de Eventhouse (días)</span>
+              <input type="number" name="capacity_events_lookback_days" value="7" min="1" max="30">
+            </label>
+            <p class="hint">El assessment busca KQL Databases accesibles en workspaces con
+               Eventhouse, consulta únicamente eventos de capacidad y puede solicitar un código
+               adicional para Eventhouse. Si no encuentra una fuente utilizable, mantiene el
+               fallback experimental de Capacity Metrics.</p>
+            <label class="checkbox-label">
+              <input type="checkbox" name="resume">
+              <span>Reanudar desde el último checkpoint disponible</span>
+            </label>
+          </div>
+        </details>
+        <div class="form-section authorization">
+        <h3>Autorización y privacidad</h3>
+        <div class="alert info">
+          <strong>Aviso de tratamiento local de metadatos</strong>
+          <p>El assessment guarda localmente nombres e identificadores de capacidades, workspaces,
+             artefactos, administradores y configuración del tenant. No consulta datos de negocio,
+             no guarda tokens y no envía los resultados a servicios externos.</p>
+        </div>
+        <label class="checkbox-label">
+          <input type="checkbox" id="data-notice-accepted" name="data_notice_accepted" required>
+          <span>Confirmo que estoy autorizado para evaluar este tenant y guardar estos metadatos localmente.</span>
+        </label>
+        </div>
+      </div>
+      <button class="primary-submit" type="submit" {% if busy %}disabled{% endif %}>Iniciar assessment</button>
+    </form>
+  </section>
+
+  <section class="panel">
+    <h2>Resultados anteriores</h2>
+    {% if past_runs %}
+    <form method="post" action="/runs/delete" id="history-delete-form"
+          onsubmit="return confirmHistoryDeletion()">
+    <input type="hidden" name="delete_token" value="{{ history_delete_token }}">
+    <div class="history-toolbar">
+      <label class="history-select-all">
+        <input type="checkbox" id="select-all-runs" onchange="toggleAllRuns(this.checked)">
+        <span>Seleccionar todas</span>
+      </label>
+      <button type="submit" class="danger-button" id="delete-runs-button" disabled>
+        Eliminar seleccionadas
+      </button>
+    </div>
+    <table class="runs-table">
+      <thead><tr><th class="selection-column">Seleccionar</th><th>Fecha</th><th>Tenant</th><th>Resultado</th><th>Acciones</th></tr></thead>
+      <tbody>
+      {% for r in past_runs %}
+        <tr>
+          <td class="selection-column">
+            <input type="checkbox" class="run-selector" name="folders" value="{{ r.folder }}"
+                   aria-label="Seleccionar corrida del {{ r.mtime }}" onchange="updateHistorySelection()">
+          </td>
+          <td>{{ r.mtime }}</td>
+          <td>{{ r.tenant_label or '—' }}</td>
+          <td>{% if r.health_score is not none %}<strong>{{ r.health_score }}/100</strong>{% else %}—{% endif %}
+            {% if r.coverage_percent is not none %}<small>{{ r.coverage_percent }}% cobertura</small>{% endif %}</td>
+          <td>
+            <a class="table-action" href="/reports/{{ r.folder }}/Executive_Summary.html" target="_blank">Resumen</a>
+            <a class="table-action" href="/reports/{{ r.folder }}/Assessment_Report.html" target="_blank">Reporte</a>
+          </td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </form>
+    {% else %}
+    <div class="empty">Aún no hay ejecuciones registradas.</div>
+    {% endif %}
+  </section>
+</div>
+<script>
+function toggleTenantFields() {
+  var mode = document.getElementById('mode-select').value;
+  document.getElementById('live-fields').style.display = mode === 'demo' ? 'none' : 'block';
+  document.getElementById('data-notice-accepted').required = mode !== 'demo';
+}
+
+function updateHistorySelection() {
+  const selectors = Array.from(document.querySelectorAll('.run-selector'));
+  const selectedCount = selectors.filter(selector => selector.checked).length;
+  document.getElementById('delete-runs-button').disabled = selectedCount === 0;
+  const selectAll = document.getElementById('select-all-runs');
+  selectAll.checked = selectors.length > 0 && selectedCount === selectors.length;
+  selectAll.indeterminate = selectedCount > 0 && selectedCount < selectors.length;
+}
+
+function toggleAllRuns(checked) {
+  document.querySelectorAll('.run-selector').forEach(selector => {
+    selector.checked = checked;
+  });
+  updateHistorySelection();
+}
+
+function confirmHistoryDeletion() {
+  const selectedCount = document.querySelectorAll('.run-selector:checked').length;
+  if (!selectedCount) return false;
+  return window.confirm(
+    'Se eliminarán ' + selectedCount +
+    ' corrida(s) del historial junto con todos sus reportes locales. Esta acción no se puede deshacer.'
+  );
+}
+</script>
+</body>
+</html>

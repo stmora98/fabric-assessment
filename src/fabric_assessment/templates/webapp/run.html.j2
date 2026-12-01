@@ -1,0 +1,200 @@
+{% import "_macros.html.j2" as m %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ejecutando assessment — {{ job.id }}</title>
+<link rel="stylesheet" href="/assets/webapp.css">
+</head>
+<body>
+<header class="hero compact">
+  <h1>Fabric Tenant Assessment</h1>
+  <p>Versión {{ app_version }} · {{ job.tenant_label }} · Run {{ job.id }} · {{ job.created_at }}</p>
+  {% if job.resumed %}<p>Corrida reanudada desde checkpoint.</p>{% endif %}
+</header>
+<main class="container">
+  {{ m.independent_tool_notice() }}
+
+  <div id="status-banner" class="alert info" role="status">Preparando assessment…</div>
+
+  <section class="panel">
+    <div class="panel-heading">
+      <div>
+        <p class="eyebrow">Progreso</p>
+        <h2>Estado de la evaluación</h2>
+      </div>
+      <span id="phase-label" class="status-chip">Iniciando</span>
+    </div>
+    <ol class="progress-steps" id="progress-steps">
+      <li data-phase="preflight"><span>1</span><strong>Preflight</strong><small>Entorno y conectividad</small></li>
+      <li data-phase="authentication"><span>2</span><strong>Autenticación</strong><small>Código de dispositivo</small></li>
+      <li data-phase="collection"><span>3</span><strong>Recolección</strong><small>Fuentes del tenant</small></li>
+      <li data-phase="analysis"><span>4</span><strong>Análisis</strong><small>Controles y score</small></li>
+      <li data-phase="reporting"><span>5</span><strong>Reportes</strong><small>Archivos de salida</small></li>
+    </ol>
+  </section>
+
+  <details class="panel details-panel" id="preflight-panel" hidden>
+    <summary>Resultado del preflight</summary>
+    <ul id="preflight-list" class="check-list"></ul>
+  </details>
+
+  <details class="panel details-panel" id="technical-details">
+    <summary>Ver detalles técnicos</summary>
+    <pre id="log-box" class="log-box"></pre>
+  </details>
+
+  <section class="panel result-panel" id="result-panel" hidden>
+    <div class="panel-heading">
+      <div>
+        <p class="eyebrow">Resultado</p>
+        <h2>Assessment completado</h2>
+      </div>
+      <span class="status-chip success">Listo</span>
+    </div>
+
+    <div class="result-metrics">
+      <article><span>Puntaje de postura</span><strong id="metric-score">—</strong></article>
+      <article><span>Cobertura</span><strong id="metric-coverage">—</strong></article>
+      <article><span>Confianza</span><strong id="metric-confidence">—</strong></article>
+      <article><span>Por atender</span><strong id="metric-actionable">—</strong><small id="metric-severity"></small></article>
+    </div>
+
+    <div class="primary-actions">
+      <a id="link-exec" class="action-button primary" target="_blank">Abrir resumen ejecutivo</a>
+      <a id="link-report" class="action-button secondary" target="_blank">Abrir reporte completo</a>
+      <a id="link-stakeholder" class="action-button secondary" target="_blank">Resumen para líderes</a>
+    </div>
+
+    <details class="download-menu">
+      <summary>Descargar archivos y diagnóstico</summary>
+      <div class="download-grid">
+        <a id="link-json" target="_blank">Datos JSON</a>
+        <a id="link-csv" target="_blank">Hallazgos CSV</a>
+        <a id="link-workloads" target="_blank">Capacity Workloads</a>
+        <a id="link-diagnostics" target="_blank">Diagnóstico de la corrida</a>
+      </div>
+    </details>
+
+    <button type="button" class="new-run-button" onclick="window.location.href='/'">Iniciar otra corrida</button>
+  </section>
+
+  <p class="back-link"><a href="/">&larr; Volver al inicio</a></p>
+</main>
+<script>
+const jobId = {{ job.id | tojson }};
+const phaseOrder = ['preflight', 'authentication', 'collection', 'analysis', 'reporting'];
+const phaseLabels = {
+  starting: 'Iniciando',
+  preflight: 'Validando entorno',
+  authentication: 'Esperando autenticación',
+  collection: 'Recolectando datos',
+  analysis: 'Analizando controles',
+  reporting: 'Generando reportes',
+  done: 'Completado',
+  error: 'Error'
+};
+let polling = true;
+
+function showPollingError(error) {
+  polling = false;
+  const banner = document.getElementById('status-banner');
+  banner.className = 'alert error';
+  banner.textContent = 'No se pudo consultar el estado de la corrida: ' + error.message;
+  document.getElementById('technical-details').open = true;
+}
+
+function renderProgress(data) {
+  const currentIndex = phaseOrder.indexOf(data.phase);
+  document.querySelectorAll('#progress-steps li').forEach((step, index) => {
+    step.classList.remove('active', 'complete', 'skipped');
+    if (data.mode === 'demo' && index < 2) {
+      step.classList.add('skipped');
+    } else if (data.phase === 'done' || index < currentIndex) {
+      step.classList.add('complete');
+    } else if (index === currentIndex) {
+      step.classList.add('active');
+    }
+  });
+  document.getElementById('phase-label').textContent = phaseLabels[data.phase] || 'Ejecutando';
+}
+
+function renderPreflight(checks) {
+  if (!checks || !checks.length) return;
+  const list = document.getElementById('preflight-list');
+  list.replaceChildren(...checks.map(check => {
+    const item = document.createElement('li');
+    item.className = 'check-' + check.status;
+    const name = document.createElement('strong');
+    const detail = document.createElement('span');
+    name.textContent = check.name;
+    detail.textContent = check.detail;
+    item.append(name, detail);
+    return item;
+  }));
+  document.getElementById('preflight-panel').hidden = false;
+}
+
+async function poll() {
+  if (!polling) return;
+  const res = await fetch(`/api/run/${jobId}/status`);
+  const data = await res.json();
+  renderProgress(data);
+  renderPreflight(data.preflight_checks);
+
+  const logBox = document.getElementById('log-box');
+  logBox.textContent = data.log_lines.join("\n");
+  logBox.scrollTop = logBox.scrollHeight;
+  const banner = document.getElementById('status-banner');
+
+  if (data.status === 'running') {
+    banner.className = 'alert info';
+    banner.textContent = data.device_code_message
+      ? ('Acción requerida: ' + data.device_code_message)
+      : (phaseLabels[data.phase] || 'Ejecutando…');
+    setTimeout(() => poll().catch(showPollingError), 1500);
+    return;
+  }
+
+  if (data.status === 'done') {
+    polling = false;
+    banner.className = 'alert good';
+    banner.textContent = 'Assessment completado. Los resultados están listos para revisión.';
+    document.getElementById('technical-details').open = false;
+    document.getElementById('metric-score').textContent =
+      data.health_score === null ? 'N/D' : data.health_score + '/100';
+    document.getElementById('metric-coverage').textContent =
+      data.coverage_percent === null ? 'N/D' : data.coverage_percent + '%';
+    document.getElementById('metric-confidence').textContent =
+      data.confidence_percent === null ? 'N/D' : data.confidence_percent + '%';
+    document.getElementById('metric-actionable').textContent = data.actionable_count;
+    document.getElementById('metric-severity').textContent =
+      data.critical_count + ' críticos · ' + data.warning_count + ' advertencias';
+    const rp = data.result_paths;
+    document.getElementById('link-report').href = '/reports/' + rp.report;
+    document.getElementById('link-exec').href = '/reports/' + rp.executive_summary;
+    if (rp.stakeholder_summary) {
+      document.getElementById('link-stakeholder').href = '/reports/' + rp.stakeholder_summary;
+    } else {
+      document.getElementById('link-stakeholder').hidden = true;
+    }
+    document.getElementById('link-json').href = '/reports/' + rp.json;
+    document.getElementById('link-csv').href = '/reports/' + rp.csv;
+    document.getElementById('link-workloads').href = '/reports/' + rp.capacity_workloads_csv;
+    document.getElementById('link-diagnostics').href = '/reports/' + rp.diagnostics;
+    document.getElementById('result-panel').hidden = false;
+    document.getElementById('result-panel').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    return;
+  }
+
+  polling = false;
+  banner.className = 'alert error';
+  banner.textContent = 'No se pudo completar el assessment: ' + data.error;
+  document.getElementById('technical-details').open = true;
+}
+
+poll().catch(showPollingError);
+</script>
+</body>
+</html>

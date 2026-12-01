@@ -1,0 +1,211 @@
+{% import "_macros.html.j2" as m %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Resumen Ejecutivo - Fabric Tenant Assessment - {{ tenant_label }}</title>
+<style>{{ inline_css }}
+@media print { header.hero { -webkit-print-color-adjust: exact; } }
+</style>
+</head>
+<body>
+<header class="hero">
+  <h1>Resumen ejecutivo</h1>
+  <p>Fabric Tenant Assessment {{ app_version }} · Generado {{ generated_at_display }}</p>
+  <p>{{ tenant_label }} · {{ capacity_count }} capacidad(es) · {{ workspace_count }} workspace(s) · Solo lectura</p>
+</header>
+<div class="container">
+  {{ m.independent_tool_notice() }}
+
+  <section class="score-row" aria-label="Estado general">
+    <div class="score-card {% if not health_score_available %}warning{% elif health_score >= 80 %}good{% elif health_score >= 50 %}warning{% else %}critical{% endif %}">
+      <div class="label">Score de postura</div>
+      <div class="value">{% if health_score_available %}{{ health_score }}/100{% else %}N/D{% endif %}</div>
+      <div class="hint-text">Riesgos accionables detectados</div>
+    </div>
+    <div class="score-card {% if score_provisional %}warning{% else %}good{% endif %}">
+      <div class="label">Cobertura</div>
+      <div class="value">{{ coverage_percent }}%</div>
+      <div class="hint-text">{% if score_provisional %}Resultado provisional{% else %}Fuentes completas{% endif %}</div>
+    </div>
+    <div class="score-card {% if scorecard.confidence_percent >= 80 %}good{% else %}warning{% endif %}">
+      <div class="label">Confianza</div>
+      <div class="value">{{ scorecard.confidence_percent }}%</div>
+      <div class="hint-text">Controles evaluables</div>
+    </div>
+    <div class="score-card critical">
+      <div class="label">Hallazgos por atender</div>
+      <div class="value">{{ counts_by_severity.critical + counts_by_severity.warning }}</div>
+      <div class="hint-text">{{ counts_by_severity.critical }} críticos · {{ counts_by_severity.warning }} advertencias</div>
+    </div>
+  </section>
+
+  <section class="pillar">
+    <h2>Qué requiere atención</h2>
+    {% set priorities = all_findings|selectattr('severity', 'in', ['critical', 'warning'])|list %}
+    {% if priorities %}
+    <div class="findings-table-wrap" role="region" aria-label="Hallazgos por atender" tabindex="0">
+    <table class="findings-table">
+      <thead><tr><th>Prioridad</th><th>Pilar</th><th>Hallazgo</th><th>Qué hacer</th></tr></thead>
+      <tbody>
+      {% for finding in priorities[:5] %}
+        <tr class="row-{{ finding.severity }}">
+          <td>{{ m.severity_badge(finding.severity) }}</td>
+          <td>{{ finding.pillar }}</td>
+          <td>{{ finding.title }}</td>
+          <td>{{ finding.recommendation or 'Revisar evidencia en el reporte completo.' }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+      <div class="empty">No se detectaron riesgos críticos ni advertencias.</div>
+    {% endif %}
+  </section>
+
+  {% if incomplete_sources %}
+  <section class="pillar callout-warning">
+    <h2>Antes de interpretar el resultado</h2>
+    <p>Algunas fuentes no estuvieron completas. Las conclusiones deben leerse junto con estas limitaciones.</p>
+    <ul class="collection-limitations">
+    {% for limitation in collection_limitations %}
+      <li><strong>{{ limitation.name }}</strong> <span class="status-pill">{{ limitation.status }}</span><br>{{ limitation.message }}</li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  {% if health_score_available %}
+  <section class="pillar">
+    <h2>Cómo se calcula el puntaje</h2>
+    <p>Modelo ponderado por controles. Una advertencia descuenta 60% del peso del control y un crítico 100%; hallazgos repetidos del mismo control no acumulan penalización.</p>
+    <div class="findings-table-wrap" role="region" aria-label="Score por pilar" tabindex="0">
+      <table class="findings-table">
+        <thead><tr><th>Pilar</th><th>Puntos obtenidos</th><th>Peso máximo</th><th>Deducción</th></tr></thead>
+        <tbody>
+        {% for pillar_score in scorecard.pillars %}
+          <tr>
+            <td>{{ pillar_score.pillar }}</td>
+            <td>{{ pillar_score.score }}</td>
+            <td>{{ pillar_score.weight }}</td>
+            <td>{{ pillar_score.deduction }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint-text">Puntaje exacto antes de redondear: {{ scorecard.exact_score }}/100.</p>
+  </section>
+  {% endif %}
+
+  <section class="pillar">
+    <h2>Rendimiento y capacidad</h2>
+    {% if capacity_metrics_status in ['success', 'experimental'] %}
+      {% if capacity_metrics_status == 'experimental' %}
+      <div class="callout-neutral">
+        <strong>Fuente experimental</strong>
+        <p>Los datos se consultaron directamente del semantic model de Capacity Metrics. Microsoft no soporta su consumo externo; se muestran como orientación y no afectan el Health Score.</p>
+      </div>
+      {% else %}
+      <p>Se analizaron eventos de capacidad para apoyar decisiones de optimización y escalamiento.</p>
+      {% endif %}
+      <div class="findings-table-wrap" role="region" aria-label="Métricas de capacidad" tabindex="0">
+      <table class="findings-table">
+        <thead><tr><th>Capacidad</th><th>SKU</th><th>Utilización promedio</th><th>Utilización máxima</th><th>Throttling</th><th>Muestras</th></tr></thead>
+        <tbody>
+        {% for capacity in capacity_health_summary %}
+          <tr>
+            <td>{{ capacity.capacity }}</td>
+            <td>{{ capacity.sku }}</td>
+            {% if capacity_metrics_status == 'experimental' %}
+            <td>{{ capacity.experimental_avg_pct if capacity.experimental_avg_pct is not none else 'N/D' }}{% if capacity.experimental_avg_pct is not none %}%{% endif %}</td>
+            <td>{{ capacity.experimental_max_pct if capacity.experimental_max_pct is not none else 'N/D' }}{% if capacity.experimental_max_pct is not none %}%{% endif %}</td>
+            <td>N/D</td>
+            <td>{{ capacity.experimental_rows }}</td>
+            {% else %}
+            <td>{{ capacity.avg_total_pct if capacity.avg_total_pct is not none else 'N/D' }}{% if capacity.avg_total_pct is not none %}%{% endif %}</td>
+            <td>{{ capacity.max_total_pct if capacity.max_total_pct is not none else 'N/D' }}{% if capacity.max_total_pct is not none %}%{% endif %}</td>
+            <td>{{ capacity.throttled_days }} día(s)</td>
+            <td>{{ capacity.summary_events }}</td>
+            {% endif %}
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+    {% else %}
+      <div class="callout-neutral">
+        <strong>Métricas de capacidad no disponibles</strong>
+        <p>No se puede concluir si el cliente necesita escalar por rendimiento. Proporciona Capacity Events para evaluar CU%, throttling y tendencias.</p>
+      </div>
+    {% endif %}
+  </section>
+
+  <section class="pillar">
+    <h2>Estado por pilar</h2>
+    <div class="findings-table-wrap" role="region" aria-label="Estado por pilar" tabindex="0">
+    <table class="findings-table">
+      <thead><tr><th>Pilar</th><th>Críticos</th><th>Advertencias</th><th>Observaciones</th><th>Estado</th></tr></thead>
+      <tbody>
+      {% for p in pillars %}
+        {% set pc = counts_by_pillar[p] %}
+        <tr>
+          <td>{{ p }}</td>
+          <td>{{ pc.critical }}</td>
+          <td>{{ pc.warning }}</td>
+          <td>{{ pc.info }}</td>
+          <td>{% if pc.critical %}Crítico{% elif pc.warning %}Atención{% elif pc.info %}Observación{% else %}Saludable{% endif %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="pillar">
+    <h2>Preparación arquitectónica</h2>
+    <p>Evaluación orientativa alineada con CAF. “No evaluable” indica que falta una política o evidencia del cliente; no significa incumplimiento. CAF es una guía, no una certificación normativa.</p>
+    <div class="readiness-summary" aria-label="Resumen de preparación arquitectónica">
+      <span class="readiness-count is-compliant"><strong>{{ architecture_readiness_counts.compliant }}</strong> Cumple</span>
+      <span class="readiness-count is-non-compliant"><strong>{{ architecture_readiness_counts.non_compliant }}</strong> No cumple</span>
+      <span class="readiness-count is-not-evaluable"><strong>{{ architecture_readiness_counts.not_evaluable }}</strong> No evaluable</span>
+      <span class="readiness-count is-not-applicable"><strong>{{ architecture_readiness_counts.not_applicable }}</strong> No aplica</span>
+    </div>
+    <div class="findings-table-wrap" role="region" aria-label="Criterios de preparación arquitectónica" tabindex="0">
+    <table class="findings-table readiness-table">
+      <thead><tr><th>Criterio</th><th>Estado</th><th>Evidencia</th><th>Cómo cumplir o evaluar</th></tr></thead>
+      <tbody>
+        {% for criterion in architecture_readiness %}
+        <tr>
+          <td>{{ criterion.area }}</td>
+          <td>
+            {% if criterion.status == 'Cumple' %}<span class="readiness-status is-compliant">{{ criterion.status }}</span>
+            {% elif criterion.status == 'No cumple' %}<span class="readiness-status is-non-compliant">{{ criterion.status }}</span>
+            {% elif criterion.status == 'No aplica' %}<span class="readiness-status is-not-applicable">{{ criterion.status }}</span>
+            {% else %}<span class="readiness-status is-not-evaluable">{{ criterion.status }}</span>{% endif %}
+          </td>
+          <td>{{ criterion.evidence }}</td>
+          <td>{{ criterion.recommendation or ('No requiere acción.' if criterion.status == 'No aplica' else 'Mantener la práctica y revisar periódicamente.') }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+
+  <section class="pillar">
+    <h2>Próximos pasos</h2>
+    <ol>
+      <li>Atender primero los hallazgos críticos.</li>
+      <li>Revisar los warnings por pilar y asignar responsables.</li>
+      <li>Completar las fuentes parciales antes de tomar decisiones de capacidad.</li>
+      <li>Consultar el reporte completo para evidencia, inventario y recomendaciones detalladas.</li>
+    </ol>
+  </section>
+
+  <p><a href="Assessment_Report.html">Ver reporte completo</a> · <a href="Stakeholder_Summary.html">Ver resumen para stakeholders</a></p>
+</div>
+<footer>Resumen ejecutivo - Fabric Tenant Assessment (solo lectura)</footer>
+</body>
+</html>

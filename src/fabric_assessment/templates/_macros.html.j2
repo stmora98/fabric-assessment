@@ -1,0 +1,38 @@
+{% macro severity_badge(sev) -%}
+<span class="badge badge-{{ sev }}">{{ sev }}</span>
+{%- endmacro %}
+{% macro independent_tool_notice() %}
+<section class="assessment-disclaimer" aria-label="Aviso sobre la herramienta y el tratamiento de datos">
+  <strong>Herramienta independiente, no oficial de Microsoft</strong>
+  <p>
+    Fabric Tenant Assessment Portable fue desarrollado de forma independiente por un Solution
+    Engineer para apoyar evaluaciones técnicas. No es un producto, servicio, certificación ni
+    assessment oficial de Microsoft y no sustituye revisiones o soporte oficiales.
+  </p>
+  <p>
+    <strong>Privacidad y operación:</strong> se ejecuta localmente y usa APIs autorizadas de solo
+    lectura para consultar metadatos administrativos y operativos del tenant; no consulta contenido
+    de negocio, no crea, modifica ni elimina recursos, no incorpora telemetría propia y no envía
+    metadatos o resultados al autor ni a un servicio externo de recolección. Los resultados se
+    guardan localmente y permanecen bajo custodia del cliente u operador.
+  </p>
+</section>
+{% endmacro %}
+{% macro findings_table(findings) %}
+<div class="findings-table-wrap" role="region" aria-label="Tabla de hallazgos" tabindex="0">
+<table class="findings-table">
+  <thead><tr><th>Severidad</th><th>Recurso</th><th>Hallazgo</th><th>Detalle</th><th>Recomendación</th></tr></thead>
+  <tbody>
+  {% for f in findings %}
+    <tr class="row-{{ f.severity }}" data-severity="{{ f.severity }}">
+      <td>{{ severity_badge(f.severity) }}</td>
+      <td>{{ f.resource or '—' }}</td>
+      <td>{{ f.title }}</td>
+      <td>{{ f.detail }}</td>
+      <td>{{ f.recommendation or '—' }}</td>
+    </tr>
+  {% endfor %}
+  </tbody>
+</table>
+</div>
+{% endmacro %}

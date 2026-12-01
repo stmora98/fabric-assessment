@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "fabric-tenant-assessment-portable"
+version = "2.0.0-rc.6"
+description = "Portable read-only assessment for Microsoft Fabric tenants."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE" }
+dependencies = [
+    "msal>=1.28.0",
+    "requests>=2.31.0",
+    "jinja2>=3.1.4",
+    "flask>=3.0.0",
+    "python-dotenv>=1.0.0",
+]
+
+[project.scripts]
+fabric-assessment = "fabric_assessment.__main__:main"
+fabric-assessment-web = "fabric_assessment.webapp:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+fabric_assessment = [
+    "templates/*.j2",
+    "templates/assets/*.css",
+    "templates/webapp/*.j2",
+    "templates/webapp/assets/*.css",
+]

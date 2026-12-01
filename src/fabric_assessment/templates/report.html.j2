@@ -1,0 +1,613 @@
+{% import "_macros.html.j2" as m %}
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Fabric Tenant Assessment — {{ tenant_label }}</title>
+<style>{{ inline_css }}</style>
+</head>
+<body>
+<header class="hero">
+  <h1>Fabric Tenant Assessment</h1>
+  <p>Versión {{ app_version }} · Generado {{ generated_at_display }}</p>
+  <p>
+    {{ tenant_label }} · {{ capacity_count }} capacidad(es) · {{ workspace_count }} workspace(s) activo(s)
+    {% if deleted_workspace_count %}· {{ deleted_workspace_count }} eliminado(s){% endif %} · Solo lectura
+  </p>
+  <p><a href="Stakeholder_Summary.html" style="color:var(--accent);">→ Ver resumen en lenguaje no técnico para stakeholders</a></p>
+</header>
+<div class="report-layout">
+  <aside class="report-sidebar" aria-label="Navegación del reporte">
+    <h2>Navegación</h2>
+    <div class="report-nav-groups">
+      <details class="report-nav-group" open>
+        <summary>Resumen</summary>
+        <a class="report-nav-link" href="#top" data-view="overview" data-target="top" onclick="showView('overview', this, 'top'); return false;">Resumen ejecutivo</a>
+        <a class="report-nav-link" href="#action-plan" data-view="action-plan" data-target="action-plan" onclick="showView('action-plan', this, 'action-plan'); return false;">Qué hacer ahora</a>
+        {% if incomplete_sources %}<a class="report-nav-link" href="#limitations" data-view="overview" data-target="limitations" onclick="showView('overview', this, 'limitations'); return false;">Cobertura y limitaciones</a>{% endif %}
+        <a class="report-nav-link" href="#charts" data-view="overview" data-target="charts" onclick="showView('overview', this, 'charts'); return false;">Indicadores generales</a>
+        <a class="report-nav-link" href="#alm-source-control" data-view="overview" data-target="alm-source-control" onclick="showView('overview', this, 'alm-source-control'); return false;">ALM y control de cambios{% if alm_summary.git_workspace_count is not none %}<span class="nav-count">{{ alm_summary.git_workspace_count }}</span>{% endif %}</a>
+        <a class="report-nav-link" href="#capacity-inventory" data-view="overview" data-target="capacity-inventory" onclick="showView('overview', this, 'capacity-inventory'); return false;">Capacidades y workloads</a>
+        {% if eventhouse_capacity_health %}<a class="report-nav-link" href="#eventhouse-capacity-health" data-view="overview" data-target="eventhouse-capacity-health" onclick="showView('overview', this, 'eventhouse-capacity-health'); return false;">Salud basada en Eventhouse<span class="nav-count">{{ eventhouse_source.event_count }}</span></a>{% endif %}
+        {% if deleted_workspace_count %}<a class="report-nav-link" href="#deleted-workspaces" data-view="overview" data-target="deleted-workspaces" onclick="showView('overview', this, 'deleted-workspaces'); return false;">Workspaces eliminados<span class="nav-count">{{ deleted_workspace_count }}</span></a>{% endif %}
+      </details>
+      <details class="report-nav-group" open>
+        <summary>Pilares</summary>
+        {% for p in pillars %}
+          {% set pillar_view = 'pillar-' ~ loop.index %}
+          {% set pillar_counts = counts_by_pillar[p] %}
+          <a class="report-nav-link" href="#{{ pillar_view }}" data-view="{{ pillar_view }}" data-target="{{ pillar_view }}" onclick="showView('{{ pillar_view }}', this, '{{ pillar_view }}'); return false;">
+            <span>{{ p }}</span>
+            <span class="nav-counts" aria-label="{{ pillar_counts.critical }} críticos, {{ pillar_counts.warning }} warnings">
+              {% if pillar_counts.critical %}<span class="nav-count is-critical">{{ pillar_counts.critical }}</span>{% endif %}
+              {% if pillar_counts.warning %}<span class="nav-count is-warning">{{ pillar_counts.warning }}</span>{% endif %}
+              {% if not pillar_counts.critical and not pillar_counts.warning %}<span class="nav-count">{{ findings_by_pillar[p]|length }}</span>{% endif %}
+            </span>
+          </a>
+        {% endfor %}
+      </details>
+      <details class="report-nav-group">
+        <summary>Detalle</summary>
+        <a class="report-nav-link" href="#findings" data-view="findings" data-target="findings" onclick="showView('findings', this, 'findings'); return false;">Todos los hallazgos<span class="nav-count">{{ all_findings|length }}</span></a>
+        {% if history %}<a class="report-nav-link" href="#history" data-view="history" data-target="history" onclick="showView('history', this, 'history'); return false;">Evolución histórica</a>{% endif %}
+      </details>
+    </div>
+    <label class="report-mobile-label" for="report-mobile-nav">Ir a sección</label>
+    <select class="report-mobile-nav" id="report-mobile-nav" onchange="navigateFromMobile(this)">
+      <optgroup label="Resumen">
+        <option value="overview" data-target="top">Resumen ejecutivo</option>
+        <option value="action-plan" data-target="action-plan">Qué hacer ahora</option>
+        {% if incomplete_sources %}<option value="overview" data-target="limitations">Cobertura y limitaciones</option>{% endif %}
+        <option value="overview" data-target="charts">Indicadores generales</option>
+        <option value="overview" data-target="alm-source-control">ALM y control de cambios</option>
+        <option value="overview" data-target="capacity-inventory">Capacidades y workloads</option>
+        {% if eventhouse_capacity_health %}<option value="overview" data-target="eventhouse-capacity-health">Salud basada en Eventhouse ({{ eventhouse_source.event_count }})</option>{% endif %}
+        {% if deleted_workspace_count %}<option value="overview" data-target="deleted-workspaces">Workspaces eliminados ({{ deleted_workspace_count }})</option>{% endif %}
+      </optgroup>
+      <optgroup label="Pilares">
+        {% for p in pillars %}<option value="pillar-{{ loop.index }}" data-target="pillar-{{ loop.index }}">{{ p }} ({{ findings_by_pillar[p]|length }})</option>{% endfor %}
+      </optgroup>
+      <optgroup label="Detalle">
+        <option value="findings" data-target="findings">Todos los hallazgos ({{ all_findings|length }})</option>
+        {% if history %}<option value="history" data-target="history">Evolución histórica</option>{% endif %}
+      </optgroup>
+    </select>
+  </aside>
+  <main class="report-main" id="top">
+
+  {{ m.independent_tool_notice() }}
+
+  <div class="report-view" data-report-view="overview score-row">
+  <div class="score-row">
+    <div class="score-card {% if not health_score_available %}warning{% elif health_score >= 80 %}good{% elif health_score >= 50 %}warning{% else %}critical{% endif %}">
+      <div class="label">Puntaje de postura</div>
+      <div class="value">{% if health_score_available %}{{ health_score }}/100{% else %}N/D{% endif %}</div>
+    </div>
+    <div class="score-card critical">
+      <div class="label">Críticos</div>
+      <div class="value">{{ counts_by_severity.critical }}</div>
+    </div>
+    <div class="score-card warning">
+      <div class="label">Advertencias</div>
+      <div class="value">{{ counts_by_severity.warning }}</div>
+    </div>
+    <div class="score-card">
+      <div class="label">Observaciones</div>
+      <div class="value">{{ counts_by_severity.info }}</div>
+    </div>
+    <div class="score-card good">
+      <div class="label">Buenas prácticas</div>
+      <div class="value">{{ counts_by_severity.good }}</div>
+    </div>
+    <div class="score-card {% if score_provisional %}warning{% else %}good{% endif %}">
+      <div class="label">Cobertura</div>
+      <div class="value">{{ coverage_percent }}%</div>
+      <div class="label">{% if score_provisional %}Score provisional{% else %}Fuentes completas{% endif %}</div>
+    </div>
+    <div class="score-card {% if scorecard.confidence_percent >= 80 %}good{% else %}warning{% endif %}">
+      <div class="label">Confianza</div>
+      <div class="value">{{ scorecard.confidence_percent }}%</div>
+      <div class="label">Controles evaluables</div>
+    </div>
+  </div>
+
+  {% if incomplete_sources %}
+  <section class="pillar" id="limitations" data-report-view="overview" style="border-left:4px solid #f59e0b;">
+    <h2>Datos recolectados parcialmente</h2>
+    <p style="color:var(--muted);">
+      Algunos datos no estuvieron disponibles. El Health Score y los hallazgos deben interpretarse
+      considerando estas limitaciones.
+    </p>
+    <ul class="collection-limitations">
+    {% for limitation in collection_limitations %}
+      <li><strong>{{ limitation.name }}</strong><span class="status-pill">{{ limitation.status }}</span><br>{{ limitation.message }}</li>
+    {% endfor %}
+    </ul>
+  </section>
+  {% endif %}
+
+  <div class="chart-row" id="charts">
+    <div class="chart-card">
+      <h3>Health Score</h3>
+      {{ svg_health_gauge|safe }}
+    </div>
+    <div class="chart-card">
+      <h3>Distribución por severidad</h3>
+      {{ svg_severity_donut|safe }}
+    </div>
+    <div class="chart-card chart-card-wide">
+      <h3>Hallazgos por pilar</h3>
+      {{ svg_pillar_bar|safe }}
+    </div>
+  </div>
+  <div class="pillar-grid" aria-label="Estado por pilar">
+    {% for p in pillars %}
+      {% set pc = counts_by_pillar[p] %}
+      {% set pillar_status = 'critical' if pc.critical else ('warning' if pc.warning else ('info' if pc.info else 'good')) %}
+      <a class="pillar-card {{ pillar_status }}" href="#pillar-{{ loop.index }}" data-view="pillar-{{ loop.index }}" onclick="showView('pillar-{{ loop.index }}'); return false;">
+        <span class="pillar-card-status">{{ 'Crítico' if pillar_status == 'critical' else ('Atención' if pillar_status == 'warning' else ('Observación' if pillar_status == 'info' else 'Saludable')) }}</span>
+        <strong>{{ p }}</strong>
+        <span>{{ findings_by_pillar[p]|length }} hallazgo(s)</span>
+        <span class="pillar-card-arrow">→</span>
+      </a>
+    {% endfor %}
+  </div>
+  {% if health_score_available %}
+  <section class="pillar" id="score-breakdown" data-report-view="overview">
+    <h2>Cómo se calcula el puntaje</h2>
+    <p style="color:var(--muted);">Puntaje ponderado por controles; la cobertura de fuentes se mide por separado.</p>
+    <div class="findings-table-wrap" role="region" aria-label="Score por pilar" tabindex="0">
+      <table class="findings-table">
+        <thead><tr><th>Pilar</th><th>Puntos</th><th>Peso máximo</th><th>Deducción</th></tr></thead>
+        <tbody>
+        {% for pillar_score in scorecard.pillars %}
+          <tr>
+            <td>{{ pillar_score.pillar }}</td>
+            <td>{{ pillar_score.score }}</td>
+            <td>{{ pillar_score.weight }}</td>
+            <td>{{ pillar_score.deduction }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <p class="hint-text">Puntaje exacto: {{ scorecard.exact_score }}/100. Advertencia: 60% del peso; crítico: 100%.</p>
+  </section>
+  {% endif %}
+
+  <section class="pillar" id="alm-source-control" data-report-view="overview">
+    <h2>ALM y control de cambios</h2>
+    <p style="color:var(--muted);">
+      La integración de los workspaces con GitHub o Azure DevOps permite versionar artefactos
+      compatibles, trabajar con ramas y pull requests, recuperar versiones anteriores y mantener
+      un proceso de despliegue reproducible. Los deployment pipelines complementan Git promoviendo
+      contenido entre ambientes; no sustituyen el control de versiones.
+    </p>
+    <div class="score-row alm-score-row">
+      <div class="score-card {% if not alm_summary.git_source_complete %}warning{% elif alm_summary.git_coverage_percent >= 20 %}good{% else %}warning{% endif %}">
+        <div class="label">Workspaces conectados a Git</div>
+        <div class="value">{% if alm_summary.git_workspace_count is not none %}{{ alm_summary.git_workspace_count }}/{{ alm_summary.eligible_workspace_count }}{% else %}N/D{% endif %}</div>
+        <div class="hint-text">{% if alm_summary.git_coverage_percent is not none %}{{ alm_summary.git_coverage_percent }}% de workspaces compartidos{% else %}Fuente no disponible{% endif %}</div>
+      </div>
+      <div class="score-card {% if not alm_summary.pipelines_source_complete %}warning{% elif alm_summary.pipeline_count %}good{% else %}warning{% endif %}">
+        <div class="label">Deployment pipelines</div>
+        <div class="value">{% if alm_summary.pipeline_count is not none %}{{ alm_summary.pipeline_count }}{% else %}N/D{% endif %}</div>
+        <div class="hint-text">{% if alm_summary.pipelines_source_complete %}Promoción entre ambientes detectada{% else %}Fuente no disponible{% endif %}</div>
+      </div>
+      <div class="score-card {% if alm_summary.git_source_complete and alm_summary.pipelines_source_complete %}good{% else %}warning{% endif %}">
+        <div class="label">Cobertura de evaluación</div>
+        <div class="value">{% if alm_summary.git_source_complete and alm_summary.pipelines_source_complete %}Completa{% else %}Parcial{% endif %}</div>
+        <div class="hint-text">Git y pipelines se evalúan por separado</div>
+      </div>
+    </div>
+    {% if alm_summary.provider_counts %}
+    <p><strong>Proveedores detectados:</strong>
+      {% for item in alm_summary.provider_counts %}{{ item.provider }} ({{ item.count }}){% if not loop.last %}, {% endif %}{% endfor %}
+    </p>
+    {% endif %}
+    {% if alm_summary.connections %}
+    <div class="findings-table-wrap" role="region" aria-label="Conexiones Git detectadas" tabindex="0">
+      <table class="findings-table">
+        <thead><tr><th>Workspace</th><th>Proveedor</th><th>Repositorio</th><th>Rama</th></tr></thead>
+        <tbody>
+        {% for connection in alm_summary.connections %}
+          <tr>
+            <td>{{ connection.workspace }}</td>
+            <td>{{ connection.provider }}</td>
+            <td>{{ connection.repository }}</td>
+            <td>{{ connection.branch }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% elif alm_summary.git_source_complete %}
+      <div class="callout-neutral">
+        <strong>No se detectaron conexiones Git activas.</strong>
+        <p>Priorizar los workspaces con contenido crítico y validar primero qué tipos de items admiten integración Git.</p>
+      </div>
+    {% endif %}
+    <div class="callout-neutral alm-guidance">
+      <strong>Criterio recomendado</strong>
+      <p>
+        La cobertura total del tenant no siempre es el objetivo correcto. Se debe exigir Git,
+        revisión de cambios y promoción controlada para los workspaces críticos o administrados
+        como producto; los workspaces personales, temporales o con items no compatibles pueden
+        justificarse como no aplicables.
+      </p>
+    </div>
+  </section>
+
+  <section class="pillar" id="capacity-inventory">
+    <h2>Capacidades detectadas</h2>
+    <p style="color:var(--muted);">
+      Se detectaron {{ capacity_count }} capacidad(es): {{ active_capacity_count }} activa(s) y
+      {{ inactive_capacity_count }} no activa(s).
+    </p>
+    {% if capacity_inventory %}
+    <div class="findings-table-wrap" role="region" aria-label="Capacidades detectadas" tabindex="0">
+    <table class="findings-table">
+      <thead><tr><th>Capacidad</th><th>SKU</th><th>Estado</th></tr></thead>
+      <tbody>
+      {% for capacity in capacity_inventory %}
+        <tr>
+          <td>{{ capacity.name }}</td>
+          <td>{{ capacity.sku }}</td>
+          <td><span class="status-pill">{{ capacity.state }}</span></td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+      <div class="empty">No se detectaron capacidades.</div>
+    {% endif %}
+  </section>
+  {% if eventhouse_capacity_health %}
+  <section class="pillar eventhouse-health" id="eventhouse-capacity-health">
+    <h2>Salud de capacidad basada en Eventhouse <span class="badge badge-good">{{ eventhouse_source.status_label }}</span></h2>
+    <p style="color:var(--muted);">
+      Eventos oficiales consultados en modo de solo lectura desde
+      <strong>{{ eventhouse_source.workspace }}</strong> /
+      <strong>{{ eventhouse_source.database }}</strong>.
+      Tabla(s): {{ eventhouse_source.tables|join(', ') }}. Ventana configurada:
+      {{ eventhouse_source.lookback_days }} día(s).
+    </p>
+    <div class="eventhouse-metric-grid" aria-label="Resumen de la fuente Eventhouse">
+      <div class="eventhouse-metric"><span>Eventos procesados</span><strong>{{ eventhouse_source.event_count }}</strong></div>
+      <div class="eventhouse-metric"><span>KQL Databases candidatas</span><strong>{{ eventhouse_source.candidate_count }}</strong></div>
+      <div class="eventhouse-metric"><span>Eventos ignorados</span><strong>{{ eventhouse_source.ignored_count }}</strong></div>
+      <div class="eventhouse-metric"><span>Duplicados</span><strong>{{ eventhouse_source.duplicate_count }}</strong></div>
+    </div>
+
+    {% for capacity in eventhouse_capacity_health %}
+    {% set capacity_index = loop.index %}
+    <article class="eventhouse-capacity">
+      <h3>{{ capacity.name }} <span class="status-pill">{{ capacity.sku }}</span></h3>
+      <p class="hint-text">Período observado: {{ capacity.event_start }} → {{ capacity.event_end }}</p>
+      <div class="eventhouse-metric-grid" aria-label="Métricas de {{ capacity.name }}">
+        <div class="eventhouse-metric"><span>Ventanas Summary</span><strong>{{ capacity.summary_events }}</strong></div>
+        <div class="eventhouse-metric"><span>Eventos State</span><strong>{{ capacity.state_events }}</strong></div>
+        <div class="eventhouse-metric"><span>Operaciones</span><strong>{{ capacity.operation_count }}</strong></div>
+        <div class="eventhouse-metric {% if capacity.throttled_operation_count %}is-warning{% else %}is-good{% endif %}"><span>Operaciones con throttling</span><strong>{{ capacity.throttled_operation_count }}</strong></div>
+        <div class="eventhouse-metric {% if capacity.failed_operation_count %}is-warning{% else %}is-good{% endif %}"><span>Operaciones fallidas</span><strong>{{ capacity.failed_operation_count }}</strong></div>
+        <div class="eventhouse-metric {% if capacity.overload_events %}is-warning{% else %}is-good{% endif %}"><span>Eventos de sobrecarga</span><strong>{{ capacity.overload_events }}</strong></div>
+        <div class="eventhouse-metric"><span>CU-seconds de operaciones</span><strong>{{ capacity.total_operation_cu_seconds }}</strong></div>
+      </div>
+
+      {% if capacity.trend %}
+      <h4>Tendencia diaria de CU</h4>
+      <div class="findings-table-wrap" role="region" aria-label="Tendencia diaria de CU para {{ capacity.name }}" tabindex="0">
+        <table class="findings-table eventhouse-trend-table">
+          <thead>
+            <tr><th>Fecha</th><th>Ventanas</th><th>Interactivo</th><th>Background</th><th>Total</th><th>Umbral máx. delay</th><th>Umbral máx. rechazo</th><th>Throttling</th></tr>
+          </thead>
+          <tbody>
+          {% for point in capacity.trend %}
+            <tr>
+              <td>{{ point.date }}</td>
+              <td>{{ point.windows }}</td>
+              <td>{% if point.interactive_pct is not none %}{{ point.interactive_pct }}%{% else %}N/D{% endif %}</td>
+              <td>{% if point.background_pct is not none %}{{ point.background_pct }}%{% else %}N/D{% endif %}</td>
+              <td>
+                {% if point.total_pct is not none %}
+                <div class="eventhouse-utilization"><span style="width:{{ point.total_bar_width }}%"></span></div>
+                <strong>{{ point.total_pct }}%</strong>
+                {% else %}N/D{% endif %}
+              </td>
+              <td>{% if point.interactive_delay_pct is not none %}{{ point.interactive_delay_pct }}%{% else %}N/D{% endif %}</td>
+              <td>{% if point.interactive_rejection_pct is not none %}{{ point.interactive_rejection_pct }}%{% else %}N/D{% endif %}</td>
+              <td><span class="badge {% if point.throttled %}badge-warning{% else %}badge-good{% endif %}">{{ 'Sí' if point.throttled else 'No' }}</span></td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty">No hay ventanas Summary con porcentaje de CU calculable para esta capacidad.</div>
+      {% endif %}
+
+      {% if capacity.workloads %}
+      <h4>Consumo por workload u operación</h4>
+      <div class="eventhouse-table-controls">
+        <label for="eventhouse-workload-limit-{{ capacity_index }}">Mostrar</label>
+        <select id="eventhouse-workload-limit-{{ capacity_index }}"
+                data-table-id="eventhouse-workloads-{{ capacity_index }}"
+                onchange="filterEventhouseWorkloads(this)">
+          <option value="10" selected>Top 10</option>
+          <option value="25">Top 25</option>
+          <option value="50">Top 50</option>
+          <option value="all">Todos</option>
+        </select>
+        <span data-workload-count>10 de {{ capacity.workload_count }}</span>
+      </div>
+      <div class="findings-table-wrap" role="region" aria-label="Consumo por workload para {{ capacity.name }}" tabindex="0">
+        <table class="findings-table eventhouse-workload-table" id="eventhouse-workloads-{{ capacity_index }}">
+          <thead><tr><th>Workload / operación</th><th>Operaciones</th><th>CU-seconds</th><th>Participación CU</th><th>Con throttling</th><th>Fallidas</th></tr></thead>
+          <tbody>
+          {% for workload in capacity.workloads %}
+            <tr data-workload-rank="{{ loop.index }}"{% if loop.index > 10 %} hidden{% endif %}>
+              <td>{{ workload.name }}</td>
+              <td>{{ workload.operation_count }}</td>
+              <td>{{ workload.cu_seconds }}</td>
+              <td>{{ workload.cu_share_pct }}%</td>
+              <td>{{ workload.throttled_operation_count }}</td>
+              <td>{{ workload.failed_operation_count }}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <p class="hint-text">Ordenados por CU-seconds de mayor a menor.</p>
+      {% endif %}
+    </article>
+    {% endfor %}
+    <p class="hint-text">
+      Los valores son agregados operativos. El reporte no conserva nombres de items ni identidades
+      presentes en los eventos de origen.
+    </p>
+  </section>
+  {% endif %}
+  <section class="pillar" id="capacity-workloads">
+    <h2>Workloads por capacidad</h2>
+    <p style="color:var(--muted);">
+      Workloads recolectados: {{ capacity_workload_count }}. Las capacidades no activas permanecen
+      en el inventario, pero sus workloads se muestran como no consultados. “Predeterminado” indica
+      que no hay un límite de memoria personalizado configurado. Los identificadores de workload
+      se muestran exactamente como los entrega la API administrativa de Fabric/Power BI; Microsoft
+      no publica un nombre descriptivo para todos los códigos internos.
+    </p>
+    {% if capacity_workload_summary %}
+    <div class="findings-table-wrap" role="region" aria-label="Resumen de workloads" tabindex="0">
+    <table class="findings-table">
+      <thead><tr><th>Capacidad</th><th>Estado</th><th>Habilitados</th><th>Deshabilitados</th><th>Configuración personalizada</th><th>Predeterminados</th></tr></thead>
+      <tbody>
+      {% for summary in capacity_workload_summary %}
+        <tr>
+          <td>{{ summary.capacity }}</td>
+          <td><span class="status-pill">{{ summary.capacity_state }}</span></td>
+          <td>{{ summary.enabled_count }}</td>
+          <td>{{ summary.disabled_count }}</td>
+          <td>{{ summary.custom_count }}</td>
+          <td>{{ summary.default_count }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% endif %}
+    {% if capacity_workload_inventory %}
+    <div class="findings-table-wrap" role="region" aria-label="Inventario de workloads" tabindex="0">
+    <table class="findings-table">
+      <thead>
+        <tr><th>Capacidad</th><th>Estado capacidad</th><th>Identificador de workload (API)</th><th>Estado workload</th><th>Límite de memoria personalizado</th><th>Interpretación</th><th>Recomendación</th></tr>
+      </thead>
+      <tbody>
+      {% for workload in capacity_workload_inventory %}
+        <tr>
+          <td>{{ workload.capacity }}</td>
+          <td><span class="status-pill">{{ workload.capacity_state }}</span></td>
+          <td>{{ workload.workload }}</td>
+          <td>{{ workload.workload_state }}</td>
+          <td>{{ workload.max_memory }}</td>
+          <td>{{ workload.interpretation }}</td>
+          <td>{{ workload.recommendation }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+    {% else %}
+      <div class="empty">No se recolectaron workloads de capacidad.</div>
+    {% endif %}
+  </section>
+  {% if deleted_workspace_inventory %}
+  <section class="pillar" id="deleted-workspaces">
+    <h2>Workspaces eliminados <span class="pillar-counts">({{ deleted_workspace_count }})</span></h2>
+    <p style="color:var(--muted);">
+      La Admin API todavía conserva metadata de estos workspaces. No se incluyen en los
+      controles operativos de workspaces activos. La fecha de eliminación no está disponible
+      en la respuesta recolectada.
+    </p>
+    <div class="findings-table-wrap" role="region" aria-label="Workspaces eliminados" tabindex="0">
+    <table class="findings-table">
+      <thead>
+        <tr><th>Workspace</th><th>Workspace ID</th><th>Capacity ID</th><th>Items residuales</th><th>Detalle de items</th><th>Fuente</th></tr>
+      </thead>
+      <tbody>
+      {% for workspace in deleted_workspace_inventory %}
+        <tr>
+          <td>{{ workspace.name }}</td>
+          <td><code>{{ workspace.id }}</code></td>
+          <td><code>{{ workspace.capacity_id }}</code></td>
+          <td>{{ workspace.item_count }}</td>
+          <td>
+            {% if workspace["items"] %}
+              {% for item in workspace["items"] %}
+                <div><strong>{{ item.name }}</strong> · {{ item.type }} · <code>{{ item.id }}</code></div>
+              {% endfor %}
+            {% else %}
+              —
+            {% endif %}
+          </td>
+          <td>{{ workspace.items_source }}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+    </div>
+  </section>
+  {% endif %}
+  </div>
+
+  {% if history %}
+  <section class="pillar report-view" id="history" data-report-view="history">
+    <h2>Evolución vs. corrida anterior ({{ history.previous_run_label }})</h2>
+    <div class="score-row">
+      <div class="score-card {% if history.score_delta > 0 %}good{% elif history.score_delta < 0 %}critical{% endif %}">
+        <div class="label">Cambio en Health Score</div>
+        <div class="value">{{ history.previous_score }} → {{ history.current_score }} ({{ '+' if history.score_delta >= 0 else '' }}{{ history.score_delta }})</div>
+      </div>
+      <div class="score-card good">
+        <div class="label">Resueltos</div>
+        <div class="value">{{ history.resolved_findings|length }}</div>
+      </div>
+      <div class="score-card critical">
+        <div class="label">Nuevos</div>
+        <div class="value">{{ history.new_findings|length }}</div>
+      </div>
+      <div class="score-card warning">
+        <div class="label">Críticos persistentes</div>
+        <div class="value">{{ history.persisting_critical_count }}</div>
+      </div>
+    </div>
+  </section>
+  {% endif %}
+
+  <section class="pillar report-view" id="action-plan" data-report-view="action-plan">
+    <h2>Plan de acción priorizado</h2>
+    <p style="color:var(--muted); font-size:13px; margin-top:-6px;">
+      Impacto (severidad) x esfuerzo estimado. Empezar por los Quick Wins.
+    </p>
+    {% for quadrant, items in action_plan.items() %}
+      {% if items %}
+      <h3 class="quadrant-heading">{{ quadrant }} <span class="pillar-counts">({{ items|length }})</span></h3>
+      <div class="findings-table-wrap" role="region" aria-label="Plan de acción: {{ quadrant }}" tabindex="0">
+      <table class="findings-table">
+        <thead><tr><th>Severidad</th><th>Pilar</th><th>Hallazgo</th><th>Recomendación</th><th>Esfuerzo</th></tr></thead>
+        <tbody>
+        {% for item in items %}
+          <tr class="row-{{ item.severity }}">
+            <td>{{ m.severity_badge(item.severity) }}</td>
+            <td>{{ item.pillar }}</td>
+            <td>{{ item.title }}</td>
+            <td>{{ item.recommendation or '—' }}</td>
+            <td>{{ item.effort }}</td>
+          </tr>
+        {% endfor %}
+        </tbody>
+      </table>
+      </div>
+      {% endif %}
+    {% endfor %}
+  </section>
+
+  <nav class="pillars report-view" id="findings" data-report-view="findings">
+    {% for p in pillars %}
+    <a href="#pillar-{{ loop.index }}" data-view="pillar-{{ loop.index }}" onclick="showView('pillar-{{ loop.index }}'); return false;">{{ p }} ({{ findings_by_pillar[p]|length }})</a>
+    {% endfor %}
+  </nav>
+
+  <div class="filters report-view" id="severity-filters" data-report-view="findings">
+    <span style="color:var(--muted); font-size:12px;">Filtrar por severidad:</span>
+    <button data-filter="all" class="active" onclick="filterAll(this)">Todo</button>
+    <button data-filter="critical" onclick="filterAll(this)">Críticos</button>
+    <button data-filter="warning" onclick="filterAll(this)">Advertencias</button>
+    <button data-filter="info" onclick="filterAll(this)">Info</button>
+    <button data-filter="good" onclick="filterAll(this)">Buenas prácticas</button>
+  </div>
+
+  {% for p in pillars %}
+  <section class="pillar report-view" id="pillar-{{ loop.index }}" data-report-view="findings pillar-{{ loop.index }}">
+    <h2>{{ p }}</h2>
+    {% if findings_by_pillar[p] %}
+      {{ m.findings_table(findings_by_pillar[p]) }}
+    {% else %}
+      <div class="empty">Sin hallazgos registrados para este pilar.</div>
+    {% endif %}
+  </section>
+  {% endfor %}
+
+  </main>
+</div>
+<footer>
+  Generado por Fabric Tenant Assessment (solo lectura) — no se realizó ninguna operación de
+  escritura sobre el tenant evaluado.
+</footer>
+<script>
+function showView(view, activeLink, targetId) {
+  document.querySelectorAll('[data-report-view]').forEach(function(element) {
+    var views = element.getAttribute('data-report-view').split(' ');
+    element.classList.toggle('is-hidden', views.indexOf(view) === -1);
+  });
+  document.querySelectorAll('.report-sidebar a[data-view]').forEach(function(link) {
+    var active = activeLink
+      ? link === activeLink
+      : link.getAttribute('data-view') === view && (!targetId || link.getAttribute('data-target') === targetId);
+    link.classList.toggle('active', active);
+    if (active) {
+      link.setAttribute('aria-current', 'page');
+    } else {
+      link.removeAttribute('aria-current');
+    }
+  });
+  var mobileNav = document.getElementById('report-mobile-nav');
+  if (mobileNav) {
+    var optionIndex = Array.prototype.findIndex.call(mobileNav.options, function(option) {
+      return option.value === view && option.getAttribute('data-target') === (targetId || 'top');
+    });
+    if (optionIndex !== -1) mobileNav.selectedIndex = optionIndex;
+  }
+  var target = targetId && document.getElementById(targetId);
+  if (target) {
+    target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  } else {
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+}
+
+function navigateFromMobile(select) {
+  var option = select.options[select.selectedIndex];
+  showView(option.value, null, option.getAttribute('data-target'));
+}
+
+function filterAll(btn) {
+  var sev = btn.getAttribute('data-filter');
+  document.querySelectorAll('.filters button').forEach(function(b){ b.classList.remove('active'); });
+  btn.classList.add('active');
+  document.querySelectorAll('.findings-table tbody tr[data-severity]').forEach(function(row){
+    if (sev === 'all' || row.getAttribute('data-severity') === sev) {
+      row.style.display = '';
+    } else {
+      row.style.display = 'none';
+    }
+  });
+}
+
+function filterEventhouseWorkloads(select) {
+  var table = document.getElementById(select.getAttribute('data-table-id'));
+  if (!table) return;
+  var rows = Array.prototype.slice.call(table.querySelectorAll('tbody tr[data-workload-rank]'));
+  var limit = select.value === 'all' ? rows.length : parseInt(select.value, 10);
+  rows.forEach(function(row, index) {
+    row.hidden = index >= limit;
+  });
+  var count = select.parentElement.querySelector('[data-workload-count]');
+  if (count) count.textContent = Math.min(limit, rows.length) + ' de ' + rows.length;
+}
+
+document.querySelectorAll('.eventhouse-table-controls select').forEach(filterEventhouseWorkloads);
+showView('overview', document.querySelector('.report-sidebar a[data-target="top"]'), 'top');
+</script>
+</body>
+</html>
